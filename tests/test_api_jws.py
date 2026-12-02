@@ -679,3 +679,121 @@ class TestJWS:
             jws.encode(payload, 'secret', headers={'kid': None})
 
         assert 'Key ID header parameter must be a string' == str(exc.value)
+
+    def test_decode_rejects_unknown_crit_extension(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['x-custom-policy'], 'x-custom-policy': 'require-mfa'},
+        )
+
+        with pytest.raises(InvalidTokenError, match='Unsupported critical extension'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_rejects_unknown_crit_extension_without_verification(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['x-custom-policy'], 'x-custom-policy': 'require-mfa'},
+        )
+
+        with pytest.raises(InvalidTokenError, match='Unsupported critical extension'):
+            jws.decode(token, options={'verify_signature': False})
+
+    def test_decode_rejects_empty_crit(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': []},
+        )
+
+        with pytest.raises(InvalidTokenError, match='must be a non-empty list'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_rejects_non_list_crit(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': 'b64'},
+        )
+
+        with pytest.raises(InvalidTokenError, match='must be a non-empty list'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_rejects_crit_with_non_string_values(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': [123]},
+        )
+
+        with pytest.raises(InvalidTokenError, match='values must be strings'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_rejects_b64_crit_extension_as_unsupported(self, jws, payload):
+        # The RFC 7797 "b64" extension is not implemented by this version,
+        # so a token that marks it as critical must be rejected.
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['b64'], 'b64': False},
+        )
+
+        with pytest.raises(InvalidTokenError, match='Unsupported critical extension'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_rejects_crit_extension_missing_from_header(self, payload):
+        class CritPyJWS(PyJWS):
+            _supported_crit = set(['x-ext'])
+
+        jws = CritPyJWS()
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['x-ext']},
+        )
+
+        with pytest.raises(InvalidTokenError, match='missing from headers'):
+            jws.decode(token, secret, algorithms=['HS256'])
+
+    def test_decode_accepts_supported_crit_extension(self, payload):
+        class CritPyJWS(PyJWS):
+            _supported_crit = set(['x-ext'])
+
+        jws = CritPyJWS()
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['x-ext'], 'x-ext': 'value'},
+        )
+
+        decoded = jws.decode(token, secret, algorithms=['HS256'])
+        assert decoded == payload
+
+    def test_get_unverified_header_rejects_unknown_crit(self, jws, payload):
+        secret = 'secret'
+        token = jws.encode(
+            payload,
+            secret,
+            algorithm='HS256',
+            headers={'crit': ['x-unknown'], 'x-unknown': 'value'},
+        )
+
+        with pytest.raises(InvalidTokenError, match='Unsupported critical extension'):
+            jws.get_unverified_header(token)
